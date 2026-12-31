@@ -31,7 +31,7 @@ export function TokenView({ initial, snapshot }: { initial: DataResult<TokenPage
   const refreshBlock = useCallback(async () => (await refresh())?.block ?? null, [refresh])
 
   // Demo trades stay out of the numbers while someone is trading for real.
-  const real = wallet.state === 'connected' && result.source !== 'snapshot'
+  const real = wallet.state === 'connected'
   const demoTrades = real ? [] : demo.state.trades
   const owns = real && token.buckets.some(b => !b.isLiquidity && b.recipient === wallet.address?.toLowerCase())
   const market = demoTrades.length > 0 ? demo.state.market : live

@@ -15,9 +15,9 @@ Next.js app for the GradPad token launchpad on Base. Every page works without a 
 
 ## Where data comes from
 
-`src/lib/data/source.ts` runs on the server. It reads the subgraph with a 15 second cache, then falls back to the last good response, then to the committed `snapshot.json`. The page says so whenever data is not live, and wallet trading pauses on a snapshot.
+`src/lib/data/source.ts` runs on the server. It reads the subgraph with a 15 second cache, then falls back to the last good response, then to the committed `snapshot.json`. The page says so whenever data is not live, and wallet trading keeps working, because it reads the current price and phase from the contracts.
 
-RPC is used only once a wallet is connected: balances, allowances, simulation and transactions.
+RPC is used only once a wallet is connected: prices for real trades, balances, allowances, simulation and transactions.
 
 ## Environment variables
 

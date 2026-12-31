@@ -20,26 +20,24 @@ interface Props {
 
 export function TradePanel({ token, buyFeeBps, source, demo, refresh }: Props) {
   const { state, address } = useWalletStatus()
-  const paused = source === 'snapshot'
+  const behind = source === 'snapshot'
   const demoTrade = <DemoTrade symbol={token.symbol} buyFeeBps={buyFeeBps} demo={demo} />
 
   if (state === 'unknown') return <Panel title="Trade"><Loading /></Panel>
   if (state === 'connected' && address) {
     return (
       <Panel title="Trade">
-        {paused ? <><p className="mb-5 border-b pb-5 text-sm text-muted">Live data is unavailable, so real trading is paused. The demo still works.</p>{demoTrade}</>
-          : <WalletTrade account={address} token={token} buyFeeBps={buyFeeBps} refresh={refresh} />}
+        {behind && <p className="mb-5 border-b pb-5 text-sm text-muted">This panel uses the current on-chain price. The rest of the page is from a saved snapshot.</p>}
+        <WalletTrade account={address} token={token} buyFeeBps={buyFeeBps} behind={behind} refresh={refresh} />
       </Panel>
     )
   }
   return (
     <Panel title="Trade">
       {demoTrade}
-      {!paused && (
-        <p className="mt-4 border-t pt-4 text-sm text-muted">
-          Have a wallet on Base? <button type="button" onClick={requestConnect} className="min-h-6 text-ink underline underline-offset-4 hover:text-gold">Connect it</button> to trade on-chain with free test USDC.
-        </p>
-      )}
+      <p className="mt-4 border-t pt-4 text-sm text-muted">
+        Have a wallet on Base? <button type="button" onClick={requestConnect} className="min-h-6 text-ink underline underline-offset-4 hover:text-gold">Connect it</button> to trade on-chain with free test USDC.
+      </p>
     </Panel>
   )
 }

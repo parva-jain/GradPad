@@ -23,6 +23,8 @@ interface Props {
   account: `0x${string}`
   token: TokenDetail
   buyFeeBps: number
+  /** The page is showing a saved snapshot, so it will not pick up this trade soon. */
+  behind: boolean
   /** Re-reads the page's data and returns the block it reflects. */
   refresh: () => Promise<number | null>
 }
@@ -30,10 +32,10 @@ interface Props {
 const PHASES: Record<TradePhase | 'updating', string> = { updating: 'Updating the price…', approving: 'Approve in your wallet…', signing: 'Confirm in your wallet…', confirming: 'Confirming on Base…' }
 const LIMITS = [{ value: '50', label: '0.5%' }, { value: '100', label: '1%' }, { value: '200', label: '2%' }, { value: 'custom', label: 'Custom' }] as const
 
-function Inner({ account, token: detail, buyFeeBps, refresh }: Props) {
+function Inner({ account, token: detail, buyFeeBps, behind, refresh }: Props) {
   const { symbol } = detail
   const token = detail.id as `0x${string}`
-  const { market, failed, moving, refetch } = usePool(detail)
+  const { market, failed, refetch } = usePool(detail)
   const config = useConfig()
   const [phase, setPhase] = useState<TradePhase | 'updating' | null>(null)
   const [error, setError] = useState('')
@@ -61,13 +63,13 @@ function Inner({ account, token: detail, buyFeeBps, refresh }: Props) {
       const r = await executeTrade({ token, market: market.kind, side, amountIn: amount, minOut: minOut(quote.out, bps), account }, { public: getPublicClient(config, { chainId: base.id })!, wallet }, setPhase)
       if (!r.ok) { setError(FAILURES[r.reason]); return }
       const text = side === 'buy' ? `Bought ${symbol} with ${formatUsdc(amount)} USDC.` : `Sold ${formatTokens(amount)} ${symbol}.`
-      setDone({ text, hash: r.hash, late: false })
+      setDone({ text, hash: r.hash, late: behind })
       setPhase('updating')
       // Quote again only from a node that has this trade.
       const client = getPublicClient(config, { chainId: base.id })!
       for (let i = 0; i < 10 && (await client.getBlockNumber({ cacheTime: 0 }).catch(() => 0n)) <= r.block; i++) await new Promise(done => setTimeout(done, 1000))
       await Promise.all([refetch(), balances.refetch()])
-      void follow(Number(r.block), r.hash)
+      if (!behind) void follow(Number(r.block), r.hash)
     } catch (e) { setError(FAILURES[classify(e)]) } finally { setPhase(null) }
   }
 
@@ -80,7 +82,7 @@ function Inner({ account, token: detail, buyFeeBps, refresh }: Props) {
     setDone(d => (d?.hash === hash ? { ...d, late: true } : d))
   }
 
-  const busy = phase ? PHASES[phase] : balances.isLoading ? 'Reading balances…' : moving ? 'Moving to Uniswap…' : !limitOk ? 'Set a limit from 0.01% to 10%' : null
+  const busy = phase ? PHASES[phase] : balances.isLoading ? 'Reading balances…' : !limitOk ? 'Set a limit from 0.01% to 10%' : null
   if (!market) return failed ? <p role="alert" className="text-sm text-coral">The current price could not be read from Base. Retrying shortly.</p> : <Skeleton className="h-96" />
   return (
     <div>
@@ -97,7 +99,7 @@ function Inner({ account, token: detail, buyFeeBps, refresh }: Props) {
       {done && (
         <p role="status" className="text-sm text-sage">
           {done.text} <a href={basescanTx(done.hash)} className="underline underline-offset-4">View transaction</a>
-          {done.late && <span className="mt-1 block text-muted">Your trade is confirmed. Our index is running behind.</span>}
+          {done.late && <span className="mt-1 block text-muted">Your trade is confirmed. The rest of this page will update once our index catches up.</span>}
         </p>
       )}
     </div>
