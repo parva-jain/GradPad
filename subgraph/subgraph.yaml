@@ -20,9 +20,12 @@ dataSources:
         - Trade
         - User
         - FeeEvent
+        - Protocol
       abis:
         - name: GradPadFactory
           file: ./abis/GradPadFactory.json
+        - name: BCPair
+          file: ./abis/BCPair.json
       eventHandlers:
         - event: GPTokenCreated(indexed address,indexed address,string,string,uint256)
           handler: handleGPTokenCreated
@@ -55,6 +58,8 @@ templates:
         - name: UniswapV2Pair
           file: ./abis/UniswapV2Pair.json
       eventHandlers:
+        - event: Sync(uint112,uint112)
+          handler: handleSync
         - event: Swap(indexed address,uint256,uint256,uint256,uint256,indexed address)
           handler: handleSwap
       file: ./src/uniswap-pair.ts

@@ -1,3 +1,9 @@
+# Single row, id "gradpad".
+type Protocol @entity(immutable: false) {
+  id: ID!
+  buyFeeBps: Int!                 # changes emit no event; refreshed on creation and on each fee
+}
+
 type GradPadToken @entity(immutable: false) {
   id: ID!                         # token contract address (lowercase hex)
   name: String!
@@ -10,6 +16,17 @@ type GradPadToken @entity(immutable: false) {
   totalVolume: BigDecimal!        # cumulative USDC volume across all trades (net of fees)
   totalFeesCollected: BigDecimal! # cumulative platform fees collected on buys
   tradeCount: BigInt!
+  totalSupply: BigInt!            # raw, 18 decimals
+  bcPair: Bytes!
+  graduationThreshold: BigInt!    # raw USDC, 6 decimals
+  virtualReserve: BigInt!         # raw USDC
+  curveK: BigInt!                 # constant product stored by the pair at setup
+  tokenReserve: BigInt!           # curve reserves, frozen at graduation
+  assetReserve: BigInt!           # real plus virtual USDC
+  realAssetRaised: BigInt!
+  price: BigDecimal!              # spot price, on the curve or on Uniswap
+  uniTokenReserve: BigInt         # null until graduation
+  uniAssetReserve: BigInt
   buckets: [Bucket!]! @derivedFrom(field: "token")
   trades: [Trade!]!   @derivedFrom(field: "token")
   feeEvents: [FeeEvent!]! @derivedFrom(field: "token")
@@ -37,7 +54,8 @@ type Trade @entity(immutable: true) {
   isBuy: Boolean!
   amountIn: BigDecimal!           # USDC for buys, token for sells
   amountOut: BigDecimal!          # token for buys, USDC for sells
-  price: BigDecimal!              # USDC per token at time of trade
+  price: BigDecimal!              # average USDC per token for this trade
+  spotPriceAfter: BigDecimal!     # spot price once this trade settled
   timestamp: BigInt!
   blockNumber: BigInt!
   phase: String!                  # "bonding" or "uniswap"

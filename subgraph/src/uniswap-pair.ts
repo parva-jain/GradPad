@@ -1,5 +1,5 @@
 import { BigDecimal, BigInt, dataSource } from '@graphprotocol/graph-ts'
-import { Swap } from '../generated/templates/UniswapV2Pair/UniswapV2Pair'
+import { Swap, Sync } from '../generated/templates/UniswapV2Pair/UniswapV2Pair'
 import { GradPadToken, Trade } from '../generated/schema'
 
 const TOKEN_DECIMALS = BigDecimal.fromString('1000000000000000000') // 1e18 — GradPad tokens
@@ -11,6 +11,20 @@ function toTokenDecimal(value: BigInt): BigDecimal {
 
 function toAssetDecimal(value: BigInt): BigDecimal {
   return value.toBigDecimal().div(ASSET_DECIMALS)
+}
+
+// The pair emits Sync before Swap, so handleSwap sees the new price.
+export function handleSync(event: Sync): void {
+  let context = dataSource.context()
+  let token = GradPadToken.load(context.getString('token'))
+  if (!token) return
+  let isToken0 = context.getBoolean('gradpadIsToken0')
+  let tokenReserve = isToken0 ? event.params.reserve0 : event.params.reserve1
+  let assetReserve = isToken0 ? event.params.reserve1 : event.params.reserve0
+  token.uniTokenReserve = tokenReserve
+  token.uniAssetReserve = assetReserve
+  if (!tokenReserve.isZero()) token.price = toAssetDecimal(assetReserve).div(toTokenDecimal(tokenReserve))
+  token.save()
 }
 
 export function handleSwap(event: Swap): void {
@@ -75,6 +89,7 @@ export function handleSwap(event: Swap): void {
   trade.amountIn = amountIn
   trade.amountOut = amountOut
   trade.price = price
+  trade.spotPriceAfter = token.price
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'uniswap'

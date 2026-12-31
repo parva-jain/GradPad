@@ -1,4 +1,4 @@
-import { BigDecimal, BigInt, DataSourceContext } from '@graphprotocol/graph-ts'
+import { Address, BigDecimal, BigInt, DataSourceContext } from '@graphprotocol/graph-ts'
 import {
   GPTokenCreated,
   BucketAdded,
@@ -6,8 +6,10 @@ import {
   GPTokenBought,
   GPTokenSold,
   FeeCollected,
+  GradPadFactory,
 } from '../generated/GradPadFactory/GradPadFactory'
-import { GradPadToken, Bucket, Trade, User, FeeEvent } from '../generated/schema'
+import { BCPair } from '../generated/GradPadFactory/BCPair'
+import { GradPadToken, Bucket, Trade, User, FeeEvent, Protocol } from '../generated/schema'
 import { UniswapV2Pair, GradPadToken as GradPadTokenTemplate } from '../generated/templates'
 
 const TOKEN_DECIMALS = BigDecimal.fromString('1000000000000000000') // 1e18 — GradPad tokens
@@ -19,6 +21,23 @@ function toTokenDecimal(value: BigInt): BigDecimal {
 
 function toAssetDecimal(value: BigInt): BigDecimal {
   return value.toBigDecimal().div(ASSET_DECIMALS)
+}
+
+function spotPrice(asset: BigInt, token: BigInt): BigDecimal {
+  if (token.isZero()) return BigDecimal.zero()
+  return toAssetDecimal(asset).div(toTokenDecimal(token))
+}
+
+function refreshFee(factory: Address): void {
+  let protocol = Protocol.load('gradpad')
+  if (!protocol) {
+    protocol = new Protocol('gradpad')
+    protocol.buyFeeBps = 0
+  }
+  // V1 has no fee function, so blocks before the upgrade revert here.
+  let fee = GradPadFactory.bind(factory).try_platformFeePercent()
+  if (!fee.reverted) protocol.buyFeeBps = fee.value.toI32()
+  protocol.save()
 }
 
 function loadOrCreateUser(address: string): User {
@@ -41,7 +60,23 @@ export function handleGPTokenCreated(event: GPTokenCreated): void {
   token.totalVolume = BigDecimal.fromString('0')
   token.totalFeesCollected = BigDecimal.fromString('0')
   token.tradeCount = BigInt.fromI32(0)
+
+  // The factory emits this event after seeding the pair, so its state is ready to read.
+  let factory = GradPadFactory.bind(event.address)
+  let pair = factory.tokenToPair(event.params.token)
+  let pool = BCPair.bind(pair).getPool()
+  token.totalSupply = event.params.totalSupply
+  token.bcPair = pair
+  token.graduationThreshold = factory.graduationThreshold(event.params.token)
+  token.virtualReserve = factory.virtualAssetReserve(event.params.token)
+  token.curveK = pool.k
+  // Set from the creation inputs, not pool.reserve*, which already include any later trade in this block.
+  token.assetReserve = token.virtualReserve
+  token.tokenReserve = pool.k.div(token.virtualReserve)
+  token.realAssetRaised = BigInt.zero()
+  token.price = spotPrice(token.assetReserve, token.tokenReserve)
   token.save()
+  refreshFee(event.address)
 
   // Start indexing BucketClaimed events from this clone
   GradPadTokenTemplate.create(event.params.token)
@@ -92,6 +127,12 @@ export function handleGPTokenBought(event: GPTokenBought): void {
     ? amountInDecimal.div(amountOutDecimal)
     : BigDecimal.fromString('0')
 
+  // assetIn is already net of the platform fee.
+  token.assetReserve = token.assetReserve.plus(event.params.assetIn)
+  token.tokenReserve = token.tokenReserve.minus(event.params.tokensOut)
+  token.realAssetRaised = token.realAssetRaised.plus(event.params.assetIn)
+  token.price = spotPrice(token.assetReserve, token.tokenReserve)
+
   let tradeId = event.transaction.hash.toHex() + '-' + event.logIndex.toString()
   let trade = new Trade(tradeId)
   trade.token = tokenAddress
@@ -100,6 +141,7 @@ export function handleGPTokenBought(event: GPTokenBought): void {
   trade.amountIn = amountInDecimal
   trade.amountOut = amountOutDecimal
   trade.price = price
+  trade.spotPriceAfter = token.price
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'bonding'
@@ -126,6 +168,11 @@ export function handleGPTokenSold(event: GPTokenSold): void {
     ? amountOutDecimal.div(amountInDecimal)
     : BigDecimal.fromString('0')
 
+  token.assetReserve = token.assetReserve.minus(event.params.assetOut)
+  token.tokenReserve = token.tokenReserve.plus(event.params.tokensIn)
+  token.realAssetRaised = token.realAssetRaised.minus(event.params.assetOut)
+  token.price = spotPrice(token.assetReserve, token.tokenReserve)
+
   let tradeId = event.transaction.hash.toHex() + '-' + event.logIndex.toString()
   let trade = new Trade(tradeId)
   trade.token = tokenAddress
@@ -134,6 +181,7 @@ export function handleGPTokenSold(event: GPTokenSold): void {
   trade.amountIn = amountInDecimal
   trade.amountOut = amountOutDecimal
   trade.price = price
+  trade.spotPriceAfter = token.price
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'bonding'
@@ -167,4 +215,5 @@ export function handleFeeCollected(event: FeeCollected): void {
 
   token.totalFeesCollected = token.totalFeesCollected.plus(feeDecimal)
   token.save()
+  refreshFee(event.address)
 }
