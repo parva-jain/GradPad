@@ -16,7 +16,7 @@ const FACTORY = '0xc2aae1bdfb4d178b8a0d72750e10ffb98813948a' as Address
 const LOG_RPC = process.env.SNAPSHOT_RPC_URL ?? 'https://base.drpc.org'
 const STATE_RPC = process.env.SNAPSHOT_RPC_URL ?? 'https://mainnet.base.org'
 const WORK = path.join(tmpdir(), 'gradpad-snapshot')
-const GENESIS = 1686789347n // Base produces one block every 2 seconds from here
+const GENESIS = 1686789347n
 const OUT = path.join(__dirname, '../src/lib/data/snapshot.json')
 
 const abi = parseAbi([
@@ -57,20 +57,33 @@ async function gently<T>(call: () => Promise<T>): Promise<T> {
 const client = {
   getLogs: (a: { address: Address; fromBlock: bigint; toBlock: bigint }) => gently(() => logClient.getLogs(a)),
   getBlockNumber: () => gently(() => stateClient.getBlockNumber()),
+  getBlockTime: (blockNumber: bigint) => gently(async () => (await stateClient.getBlock({ blockNumber })).timestamp),
   readContract: ((a: never) => gently(() => stateClient.readContract(a))) as unknown as typeof stateClient.readContract,
 }
-const blockAt = (ts: bigint) => (ts - GENESIS) / 2n
 const usd = (x: bigint) => Number(x) / 1e6
 const tok = (x: bigint) => Number(x) / 1e18
 const price = (asset: bigint, token: bigint) => usd(asset) / tok(token)
 
-type Decoded = { name: string; args: Record<string, unknown>; log: Log }
-async function logsAt(address: Address, block: bigint): Promise<Decoded[]> {
+/** Blocks were 2 seconds apart at first and are faster now, so check the guess and search when it is wrong. */
+async function blockAt(ts: bigint, head: bigint): Promise<bigint> {
+  const guess = (ts - GENESIS) / 2n
+  if (guess <= head && (await client.getBlockTime(guess)) === ts) return guess
+  let [lo, hi] = [0n, head]
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n
+    if ((await client.getBlockTime(mid)) < ts) lo = mid + 1n
+    else hi = mid
+  }
+  return lo
+}
+
+type Decoded = { name: string; args: Record<string, unknown>; log: Log; time: number }
+async function logsAt(address: Address, block: bigint, ts: bigint): Promise<Decoded[]> {
   const logs = await client.getLogs({ address, fromBlock: block, toBlock: block })
   return logs.flatMap(log => {
     try {
       const d = decodeEventLog({ abi, data: log.data, topics: log.topics })
-      return [{ name: d.eventName as string, args: d.args as unknown as Record<string, unknown>, log }]
+      return [{ name: d.eventName as string, args: d.args as unknown as Record<string, unknown>, log, time: Number(ts) }]
     } catch { return [] }
   })
 }
@@ -85,17 +98,18 @@ async function buildToken(id: Address, head: bigint): Promise<Snapshot['tokens']
 
   // Walk the curve from its last trade back to creation.
   const events: Decoded[] = []
-  let at = blockAt(final.lastUpdated)
+  let ts = final.lastUpdated
   for (;;) {
-    const mine = (await logsAt(FACTORY, at)).filter(e => String(e.args.token).toLowerCase() === id.toLowerCase())
+    const at = await blockAt(ts, head)
+    const mine = (await logsAt(FACTORY, at, ts)).filter(e => String(e.args.token).toLowerCase() === id.toLowerCase())
     if (mine.length === 0) throw new Error(`${id}: no events in block ${at}`)
     events.unshift(...mine)
     if (mine.some(e => e.name === 'GPTokenCreated')) break
-    at = blockAt((await poolAt(at - 1n)).lastUpdated)
+    ts = (await poolAt(at - 1n)).lastUpdated
   }
 
   const created = events.find(e => e.name === 'GPTokenCreated')!
-  const createdAt = Number(GENESIS + created.log.blockNumber! * 2n)
+  const createdAt = created.time
   const buckets: Bucket[] = []
   const trades: Trade[] = []
   const liquidityBps = events.filter(e => e.name === 'BucketAdded' && e.args.isLiquidity)
@@ -109,7 +123,7 @@ async function buildToken(id: Address, head: bigint): Promise<Snapshot['tokens']
     volume += usd(u)
     trades.push({
       id: `${e.log.transactionHash}-${e.log.logIndex}`, trader: trader.toLowerCase(), isBuy, usdc: usd(u), tokens: tok(t),
-      price: price(u, t), spotPriceAfter: spot, timestamp: Number(GENESIS + e.log.blockNumber! * 2n), phase,
+      price: price(u, t), spotPriceAfter: spot, timestamp: e.time, phase,
     })
   }
 
@@ -144,13 +158,12 @@ async function buildToken(id: Address, head: bigint): Promise<Snapshot['tokens']
       const [r0, r1, ts] = await client.readContract({ address: pair, abi, functionName: 'getReserves', blockNumber })
       return { token: first ? r0 : r1, asset: first ? r1 : r0, ts: BigInt(ts) }
     }
-    const start = blockAt(BigInt(graduated.at))
     let r = await reservesAt(head)
     uni = r
     const swaps: { e: Decoded; spot: number }[] = []
-    while (blockAt(r.ts) > start) {
-      const block = blockAt(r.ts)
-      const found = (await logsAt(pair, block)).filter(e => e.name === 'Swap')
+    while (r.ts > BigInt(graduated.at)) {
+      const block = await blockAt(r.ts, head)
+      const found = (await logsAt(pair, block, r.ts)).filter(e => e.name === 'Swap')
       swaps.unshift(...found.map(e => ({ e, spot: price(r.asset, r.token) })))
       r = await reservesAt(block - 1n)
     }
@@ -193,7 +206,7 @@ async function main() {
     }
     tokens[i] = JSON.parse(readFileSync(file, 'utf8'))
   }
-  const snapshot: Snapshot = { asOf: Number(GENESIS + head * 2n), block: Number(head), buyFeeBps: Number(fee), tokens }
+  const snapshot: Snapshot = { asOf: Number(await client.getBlockTime(head)), block: Number(head), buyFeeBps: Number(fee), tokens }
   writeFileSync(OUT, JSON.stringify(snapshot))
   rmSync(WORK, { recursive: true })
   console.log(`${n} tokens, reserves verified at block ${head}`)

@@ -7,7 +7,7 @@ import type { Bucket, DataResult, Profile, ProfileTrade, Snapshot, TokenDetail, 
 const snapshot = raw as unknown as Snapshot
 
 type Row = Record<string, unknown>
-interface Meta { _meta: { block: { number: number } }; protocol: { buyFeeBps: number } | null }
+interface Meta { _meta: { block: { number: number; timestamp: number | null } }; protocol: { buyFeeBps: number } | null }
 
 const lastGood = new Map<string, { json: unknown; asOf: number }>()
 export function clearLastGood() { lastGood.clear() }
@@ -30,7 +30,7 @@ async function ask<T extends Meta>(query: string, variables: Row = {}): Promise<
     const body = await res.json()
     // A dead Studio endpoint answers 200 with {"message":"Not found"}, so check for data itself.
     if (!res.ok || body.errors || !body.data?._meta) throw new Error('no usable data')
-    const good = { json: body.data as T, asOf: Math.floor(Date.now() / 1000) }
+    const good = { json: body.data as T, asOf: (body.data as T)._meta.block.timestamp ?? Math.floor(Date.now() / 1000) }
     lastGood.set(key, good)
     if (lastGood.size > 200) lastGood.delete(lastGood.keys().next().value!)
     return { ...good, source: 'live' }
@@ -80,7 +80,11 @@ function fromSnapshot<T>(data: T): DataResult<T> {
 }
 const fee = (m: Meta) => m.protocol?.buyFeeBps ?? snapshot.buyFeeBps
 
-function snapSummary({ buckets: _b, trades: _t, ...rest }: Snapshot['tokens'][number]): TokenSummary { return rest }
+function snapSummary(t: Snapshot['tokens'][number]): TokenSummary {
+  const { buckets, trades, ...summary } = t
+  void buckets; void trades
+  return summary
+}
 
 function normalise(address: string): string | null {
   return isAddress(address, { strict: false }) ? address.toLowerCase() : null

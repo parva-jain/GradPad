@@ -4,7 +4,7 @@ export function emblemSpec(address: string): EmblemSpec {
   const hex = address.toLowerCase().replace(/^0x/, '').padEnd(40, '0')
   const byte = (i: number) => parseInt(hex.slice(i * 2, i * 2 + 2), 16) || 0
   return {
-    petals: 3 + (byte(0) % 10), rings: 4 + (byte(3) % 4), ratio: 0.14 + (byte(6) / 255) * 0.3,
+    petals: 2 + (byte(0) % 7), rings: 3 + (byte(3) % 5), ratio: 0.22 + (byte(6) / 255) * 0.5,
     rotation: (byte(9) / 255) * 360, inner: (['polygon', 'rosette', 'star'] as const)[byte(12) % 3],
   }
 }

@@ -5,7 +5,7 @@ const SUMMARY = `
   sparkline: trades(first: 24, orderBy: timestamp, orderDirection: desc) { spotPriceAfter }
 `
 const TRADE = `id trader isBuy amountIn amountOut price spotPriceAfter timestamp phase`
-const META = `_meta { block { number } } protocol(id: "gradpad") { buyFeeBps }`
+const META = `_meta { block { number timestamp } } protocol(id: "gradpad") { buyFeeBps }`
 
 export const TOKENS = `{ ${META} gradPadTokens(first: 200, orderBy: createdAt, orderDirection: desc) { ${SUMMARY} } }`
 

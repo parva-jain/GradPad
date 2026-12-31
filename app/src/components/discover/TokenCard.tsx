@@ -1,216 +1,45 @@
-'use client'
-
 import Link from 'next/link'
-import { useReadContract } from 'wagmi'
-import { GradPadToken } from '@/types'
-import { formatDecimal } from '@/lib/utils'
-import { ADDRESSES, ABIS } from '@/lib/contracts'
+import { Emblem } from '@/components/brand/Emblem'
+import { Seal } from '@/components/brand/Seal'
+import type { TokenSummary } from '@/lib/data/types'
+import { displayName, formatPercent, formatPrice, formatUsd } from '@/lib/format'
+import { marketOf, progress, spotPrice } from '@/lib/market/math'
 
-interface Props {
-  token: GradPadToken
+function Sparkline({ values }: { values: number[] }) {
+  const [min, max] = [Math.min(...values), Math.max(...values)]
+  const d = values.map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * 100).toFixed(1)} ${(30 - ((v - min) / (max - min || 1)) * 28).toFixed(1)}`).join('')
+  return (
+    <svg viewBox="0 0 100 32" preserveAspectRatio="none" className="h-10 w-full overflow-visible text-gold" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
 }
 
-const BC_PAIR_ABI = [
-  { name: 'assetBalance', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
-] as const
-
-export function TokenCard({ token }: Props) {
-  const isGraduated = !token.bondingPhase
-
-  const { data: thresholdRaw } = useReadContract({
-    address: ADDRESSES.GradPadFactory,
-    abi: ABIS.GradPadFactory,
-    functionName: 'graduationThreshold',
-    args: [token.id as `0x${string}`],
-  })
-
-  // Only need on-chain balance for bonding tokens; graduated = always 100%
-  const { data: pairAddress } = useReadContract({
-    address: ADDRESSES.GradPadFactory,
-    abi: ABIS.GradPadFactory,
-    functionName: 'tokenToPair',
-    args: [token.id as `0x${string}`],
-    query: { enabled: !isGraduated },
-  })
-
-  const { data: assetBalanceRaw } = useReadContract({
-    address: pairAddress as `0x${string}` | undefined,
-    abi: BC_PAIR_ABI,
-    functionName: 'assetBalance',
-    query: { enabled: !isGraduated && !!pairAddress },
-  })
-
-  // Progress = real net USDC in BCPair / graduation threshold.
-  // Using assetBalance (not totalVolume) because sells reduce BCPair USDC
-  // while still adding to totalVolume — totalVolume can exceed the threshold
-  // even when the token is nowhere near graduation.
-  const threshold = thresholdRaw ? Number(thresholdRaw) / 1e6 : null
-  const netUsdc   = assetBalanceRaw !== undefined ? Number(assetBalanceRaw) / 1e6 : null
-  const progress  = isGraduated
-    ? 100
-    : threshold && netUsdc !== null
-      ? Math.min((netUsdc / threshold) * 100, 100)
-      : 0
-
+export function TokenCard({ token }: { token: TokenSummary }) {
+  const market = marketOf(token)
+  const share = progress(market)
+  const name = displayName(token)
   return (
-    <>
-      <style>{`
-        .token-card {
-          position: relative;
-          background: rgba(255,255,255,0.025);
-          border: 1px solid rgba(255,255,255,0.07);
-          border-radius: 16px;
-          overflow: hidden;
-          transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-          text-decoration: none;
-          display: block;
-        }
-        .token-card::before {
-          content: '';
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(251,191,36,0.2), transparent);
-        }
-        .token-card:hover {
-          border-color: rgba(251,191,36,0.2);
-          transform: translateY(-1px);
-          box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-        }
-        .progress-bar-bonding {
-          background: linear-gradient(90deg, #d97706, #fbbf24);
-          box-shadow: 0 0 8px rgba(251,191,36,0.4);
-        }
-        .progress-bar-graduated {
-          background: linear-gradient(90deg, #059669, #34d399);
-        }
-      `}</style>
-      <Link href={`/token/${token.id}`} className="token-card">
-        <div className="p-5 flex flex-col gap-4">
-          {/* Top row: name/symbol + badge */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p
-                className="text-white font-bold leading-tight truncate"
-                style={{ fontSize: '15px', fontWeight: 700 }}
-              >
-                {token.name}
-              </p>
-              <p
-                className="text-muted-foreground truncate"
-                style={{ fontSize: '11px', marginTop: '2px' }}
-              >
-                {token.symbol}
-              </p>
-            </div>
-            {isGraduated ? (
-              <span
-                className="shrink-0 rounded-md px-2 py-0.5 font-bold tracking-widest"
-                style={{
-                  background: 'rgba(16,185,129,0.12)',
-                  border: '1px solid rgba(16,185,129,0.2)',
-                  color: '#34d399',
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                }}
-              >
-                GRADUATED
-              </span>
-            ) : (
-              <span
-                className="shrink-0 rounded-md px-2 py-0.5 font-bold tracking-widest"
-                style={{
-                  background: 'rgba(251,191,36,0.12)',
-                  border: '1px solid rgba(251,191,36,0.2)',
-                  color: '#fbbf24',
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                }}
-              >
-                BONDING
-              </span>
-            )}
-          </div>
-
-          {/* Progress section */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span
-                className="text-muted-foreground"
-                style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
-                Progress
-              </span>
-              <span
-                className="text-muted-foreground"
-                style={{ fontSize: '10px' }}
-              >
-                {progress.toFixed(1)}%
-              </span>
-            </div>
-            {/* Progress bar track */}
-            <div
-              className="w-full rounded-full overflow-hidden"
-              style={{
-                height: '5px',
-                background: 'rgba(255,255,255,0.06)',
-              }}
-            >
-              <div
-                className={isGraduated ? 'progress-bar-graduated' : 'progress-bar-bonding'}
-                style={{
-                  height: '100%',
-                  width: `${progress}%`,
-                  borderRadius: '9999px',
-                  transition: 'width 0.4s ease',
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Stats row */}
-          <div
-            className="flex items-center justify-between rounded-xl px-3 py-2.5"
-            style={{
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(251,191,36,0.1)',
-            }}
-          >
-            <div className="flex flex-col gap-0.5">
-              <span
-                className="text-muted-foreground"
-                style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
-                Volume
-              </span>
-              <span className="text-white font-bold" style={{ fontSize: '13px', fontWeight: 700 }}>
-                ${formatDecimal(token.totalVolume)}
-              </span>
-            </div>
-            <div
-              className="w-px self-stretch"
-              style={{ background: 'rgba(255,255,255,0.06)' }}
-            />
-            <div className="flex flex-col gap-0.5 items-end">
-              <span
-                className="text-muted-foreground"
-                style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}
-              >
-                Trades
-              </span>
-              <span className="text-white font-bold" style={{ fontSize: '13px', fontWeight: 700 }}>
-                {parseInt(token.tradeCount).toLocaleString()}
-              </span>
-            </div>
-          </div>
+    <Link href={`/token/${token.id}`} data-symbol={token.symbol}
+      className="flex min-w-0 flex-col rounded-lg border bg-panel p-5 transition-colors hover:border-gold">
+      <div className="flex items-center gap-3.5">
+        <Emblem address={token.id} size={48} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-serif text-xl"><bdi>{name}</bdi></h3>
+          <p className="truncate text-sm text-muted"><bdi>{token.symbol}</bdi></p>
         </div>
-      </Link>
-    </>
+        {!token.bondingPhase && <Seal graduated size={44} />}
+      </div>
+      <div className="my-5 flex h-10 items-center">
+        {token.sparkline.length > 1 ? <Sparkline values={token.sparkline} /> : <p className="text-sm text-muted">{token.tradeCount === 0 ? 'No trades yet' : 'One trade so far'}</p>}
+      </div>
+      <dl className="tnum mt-auto grid grid-cols-[1.7fr_1.2fr_auto] gap-3 text-sm [&_dt]:text-muted">
+        <div><dt>Price</dt><dd>{formatPrice(spotPrice(market))}</dd></div>
+        <div><dt>Volume</dt><dd>{formatUsd(token.totalVolume)}</dd></div>
+        <div><dt>Trades</dt><dd>{token.tradeCount}</dd></div>
+      </dl>
+      <div className="mt-4 h-1 bg-raised"><div className={token.bondingPhase ? 'h-full bg-gold' : 'h-full bg-sage'} style={{ width: `${share * 100}%` }} /></div>
+      <p className="tnum mt-2 text-sm text-muted">{token.bondingPhase ? `${formatPercent(share, 0)} of target raised` : 'Graduated'}</p>
+    </Link>
   )
 }

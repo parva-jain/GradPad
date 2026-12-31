@@ -25,7 +25,7 @@ GradPad is a token launchpad for meme and protocol tokens with a built-in liquid
 - **Permanent LP lock** — LP tokens are burned to `address(1)` at graduation, making the pool permanently locked
 - **Allocation buckets** — split token supply at creation across named recipients with per-bucket cliff and linear vesting schedules
 - **On-chain vesting claims** — recipients claim unlocked tokens directly from the token contract at any time after the cliff
-- **Platform fee** — optional basis-point fee on buys, configurable by the protocol owner
+- **Platform fee** — 1% on bonding curve buys, configurable by the protocol owner up to 5%
 - **Upgradeable factory** — UUPS proxy pattern; the factory address never changes across upgrades
 - **MockUSDC faucet** — rate-limited test stablecoin for trying everything on mainnet without real capital
 
@@ -36,7 +36,7 @@ GradPad is a token launchpad for meme and protocol tokens with a built-in liquid
 ```
 contracts/    Smart contracts (Solidity · Foundry)
 subgraph/     On-chain event indexer (The Graph · AssemblyScript)
-app/          Web frontend (Next.js · wagmi · urql)
+app/          Web frontend (Next.js · wagmi · viem)
 ```
 
 ### `contracts/`
@@ -53,6 +53,6 @@ See [`subgraph/README.md`](subgraph/README.md) for schema overview and deploymen
 
 ### `app/`
 
-A Next.js frontend with on-chain reads via wagmi/viem and subgraph queries via urql. Features a live token discovery feed, token creation flow, bonding curve and Uniswap trade panels, a Sablier-style vesting claim interface, price charts, and a paginated trade history.
+A Next.js frontend that reads the subgraph on the server, with a cached fallback and a committed snapshot. Anyone can browse and try trading without a wallet, in a demo that matches the contracts' integer maths. Connected wallets can trade, launch tokens and claim vested allocations.
 
 See [`app/README.md`](app/README.md) for setup, environment variables, and the AI-driven seed script.

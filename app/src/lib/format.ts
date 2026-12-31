@@ -40,14 +40,6 @@ export const formatPercent = (ratio: number, digits = 1) => `${(ratio * 100).toF
 export const formatDate = (unix: number) =>
   new Date(unix * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
-export function timeAgo(unix: number, now: number): string {
-  const s = Math.max(now - unix, 0)
-  if (s < 60) return 'now'
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86400) return `${Math.floor(s / 3600)}h`
-  return `${Math.floor(s / 86400)}d`
-}
-
 export function formatDuration(seconds: number): string {
   if (seconds === 0) return 'none'
   const days = Math.round(seconds / 86400)

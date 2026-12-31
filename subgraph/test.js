@@ -1,7 +1,11 @@
 // Run: node test.js
 // Tests the deployed GradPad subgraph endpoint
 
-const ENDPOINT = "https://api.studio.thegraph.com/query/50551/gradpad/v0.0.2";
+const ENDPOINT = process.env.SUBGRAPH_URL;
+if (!ENDPOINT) {
+  console.error("Set SUBGRAPH_URL to the subgraph query URL.");
+  process.exit(1);
+}
 
 async function query(name, gql, variables = {}) {
   const res = await fetch(ENDPOINT, {
