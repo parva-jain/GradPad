@@ -31,9 +31,14 @@ async function ask<T extends Meta>(query: string, variables: Row = {}): Promise<
       next: { revalidate: 15 },
     })
     const body = await res.json()
-    // A dead Studio endpoint answers 200 with {"message":"Not found"}, so check for data itself.
+    // A dead endpoint can answer 200 with {"message":"Not found"}, so check for data itself.
     if (!res.ok || body.errors || !body.data?._meta) throw new Error('no usable data')
-    const good = { json: body.data as T, asOf: (body.data as T)._meta.block.timestamp ?? Math.floor(Date.now() / 1000) }
+    const { number, timestamp } = (body.data as T)._meta.block
+    // A new deployment indexes for hours, and until it passes the snapshot it knows less than we do.
+    if (number < snapshot.block) throw new Error('index is behind the snapshot')
+    // Without a time we cannot tell fresh data from stalled data.
+    if (timestamp == null) throw new Error('index gave no block time')
+    const good = { json: body.data as T, asOf: timestamp }
     lastGood.set(key, good)
     if (lastGood.size > 200) lastGood.delete(lastGood.keys().next().value!)
     return { ...good, source: Date.now() / 1000 - good.asOf > LIVE_FOR ? 'cached' : 'live' }

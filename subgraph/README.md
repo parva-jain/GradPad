@@ -8,7 +8,9 @@ It stores everything the app needs to show and quote a token: curve reserves, th
 npm install
 npm run codegen
 npm run build
-npm run deploy     # needs a Graph Studio deploy key
+goldsky subgraph deploy gradpad/<version> --path .   # needs `goldsky login`
 ```
+
+It runs on Goldsky, because Graph Studio no longer indexes Base. A new version takes several hours to catch up. The app shows its saved snapshot until then.
 
 After deploying, set the query URL as `SUBGRAPH_URL` for the app.

@@ -1,10 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest'
+import snapshot from './snapshot.json'
 import { clearLastGood, getToken, getTokens } from './source'
 
 const ABNI = '0x767aea0bafc61da25a0f8ac6b29d175857a81c88'
 const NOW = Math.floor(Date.now() / 1000)
+const HEAD = snapshot.block + 1
 const live = {
-  _meta: { block: { number: 99, timestamp: NOW } }, protocol: { buyFeeBps: 100 },
+  _meta: { block: { number: HEAD, timestamp: NOW } }, protocol: { buyFeeBps: 100 },
   gradPadTokens: [{
     id: '0x1', name: 'A', symbol: 'A', creator: '0x2', createdAt: '10', bondingPhase: true, graduatedAt: null, bcPair: '0x3', uniswapPair: null,
     totalSupply: '1', graduationThreshold: '2', virtualReserve: '3', curveK: '4', tokenReserve: '5', assetReserve: '6',
@@ -18,7 +20,7 @@ beforeEach(() => { clearLastGood(); vi.unstubAllGlobals(); vi.stubEnv('SUBGRAPH_
 test('maps a live response', async () => {
   vi.stubGlobal('fetch', reply({ data: live }))
   const r = await getTokens()
-  expect(r).toMatchObject({ source: 'live', block: 99, asOf: NOW, data: { buyFeeBps: 100 } })
+  expect(r).toMatchObject({ source: 'live', block: HEAD, asOf: NOW, data: { buyFeeBps: 100 } })
   expect(r.data.tokens[0]).toMatchObject({ createdAt: 10, totalVolume: 12.5, tradeCount: 2, tokenReserve: '5', sparkline: [1, 2] })
 })
 
@@ -38,7 +40,7 @@ test('prefers the last good response to the snapshot', async () => {
   vi.stubGlobal('fetch', reply({ data: live }))
   const first = await getTokens()
   vi.stubGlobal('fetch', reply({ message: 'Not found' }))
-  expect(await getTokens()).toMatchObject({ source: 'cached', asOf: first.asOf, block: 99 })
+  expect(await getTokens()).toMatchObject({ source: 'cached', asOf: first.asOf, block: HEAD })
 })
 
 test('addresses: mixed case works, malformed and unknown are null', async () => {
@@ -60,6 +62,16 @@ test('snapshot option makes no request', async () => {
 })
 
 test('old data is never labelled live, even when the request succeeds', async () => {
-  vi.stubGlobal('fetch', reply({ data: { ...live, _meta: { block: { number: 9, timestamp: NOW - 3600 } } } }))
+  vi.stubGlobal('fetch', reply({ data: { ...live, _meta: { block: { number: HEAD, timestamp: NOW - 3600 } } } }))
   expect(await getTokens()).toMatchObject({ source: 'cached', asOf: NOW - 3600 })
+})
+
+test.each([
+  ['an index still catching up to the snapshot', { number: snapshot.block - 1, timestamp: NOW }],
+  ['an index that cannot say how old its data is', { number: HEAD, timestamp: null }],
+])('%s is not used', async (_, block) => {
+  vi.stubGlobal('fetch', reply({ data: { ...live, _meta: { block } } }))
+  const r = await getTokens()
+  expect(r.source).toBe('snapshot')
+  expect(r.data.tokens).toHaveLength(24)
 })
