@@ -2,7 +2,7 @@ const SUMMARY = `
   id name symbol creator createdAt bondingPhase graduatedAt bcPair uniswapPair totalSupply
   graduationThreshold virtualReserve curveK tokenReserve assetReserve uniTokenReserve uniAssetReserve
   totalVolume tradeCount
-  sparkline: trades(first: 24, orderBy: timestamp, orderDirection: desc) { spotPriceAfter }
+  sparkline: trades(first: 24, orderBy: sequence, orderDirection: desc) { spotPriceAfter }
 `
 const TRADE = `id trader isBuy amountIn amountOut price spotPriceAfter timestamp phase`
 const META = `_meta { block { number timestamp } } protocol(id: "gradpad") { buyFeeBps }`
@@ -11,7 +11,7 @@ export const TOKENS = `{ ${META} gradPadTokens(first: 200, orderBy: createdAt, o
 
 export const TOKEN = `query ($id: ID!) { ${META} gradPadToken(id: $id) { ${SUMMARY}
   buckets(orderBy: index) { index name basisPoints recipient cliff vestingDuration isLiquidity totalClaimed }
-  chart: trades(first: 500, orderBy: timestamp, orderDirection: desc) { ${TRADE} }
+  chart: trades(first: 500, orderBy: sequence, orderDirection: desc) { ${TRADE} }
 } }`
 
 export const PROFILE = `query ($id: Bytes!) { ${META}

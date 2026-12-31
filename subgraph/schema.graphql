@@ -55,6 +55,7 @@ type Trade @entity(immutable: true) {
   amountIn: BigDecimal!           # USDC for buys, token for sells
   amountOut: BigDecimal!          # token for buys, USDC for sells
   price: BigDecimal!              # average USDC per token for this trade
+  sequence: BigInt!               # order within the token; timestamps can tie
   spotPriceAfter: BigDecimal!     # spot price once this trade settled
   timestamp: BigInt!
   blockNumber: BigInt!

@@ -90,6 +90,7 @@ export function handleSwap(event: Swap): void {
   trade.amountOut = amountOut
   trade.price = price
   trade.spotPriceAfter = token.price
+  trade.sequence = token.tradeCount
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'uniswap'

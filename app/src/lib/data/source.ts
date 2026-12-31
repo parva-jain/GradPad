@@ -9,6 +9,9 @@ const snapshot = raw as unknown as Snapshot
 type Row = Record<string, unknown>
 interface Meta { _meta: { block: { number: number; timestamp: number | null } }; protocol: { buyFeeBps: number } | null }
 
+/** Next serves an old response while it refreshes, and an index can stall, so judge by the data's own time. */
+const LIVE_FOR = 90
+
 const lastGood = new Map<string, { json: unknown; asOf: number }>()
 export function clearLastGood() { lastGood.clear() }
 
@@ -33,7 +36,7 @@ async function ask<T extends Meta>(query: string, variables: Row = {}): Promise<
     const good = { json: body.data as T, asOf: (body.data as T)._meta.block.timestamp ?? Math.floor(Date.now() / 1000) }
     lastGood.set(key, good)
     if (lastGood.size > 200) lastGood.delete(lastGood.keys().next().value!)
-    return { ...good, source: 'live' }
+    return { ...good, source: Date.now() / 1000 - good.asOf > LIVE_FOR ? 'cached' : 'live' }
   } catch {
     const old = lastGood.get(key)
     return old ? { json: old.json as T, asOf: old.asOf, source: 'cached' } : null

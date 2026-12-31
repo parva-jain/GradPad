@@ -71,7 +71,7 @@ export function TokenView({ initial, snapshot }: { initial: DataResult<TokenPage
         </Panel>
 
         <div className="min-w-0 lg:col-start-2 lg:row-span-7 lg:row-start-1">
-          <div className="lg:sticky lg:top-5"><TradePanel token={token} live={live} buyFeeBps={buyFeeBps} source={result.source} demo={demo} refresh={refreshBlock} /></div>
+          <div className="lg:sticky lg:top-5"><TradePanel token={token} buyFeeBps={buyFeeBps} source={result.source} demo={demo} refresh={refreshBlock} /></div>
         </div>
 
         <Panel title={graduated ? 'Graduated' : 'Path to graduation'}

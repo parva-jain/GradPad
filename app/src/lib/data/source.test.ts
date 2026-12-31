@@ -2,8 +2,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { clearLastGood, getToken, getTokens } from './source'
 
 const ABNI = '0x767aea0bafc61da25a0f8ac6b29d175857a81c88'
+const NOW = Math.floor(Date.now() / 1000)
 const live = {
-  _meta: { block: { number: 99, timestamp: 1234 } }, protocol: { buyFeeBps: 100 },
+  _meta: { block: { number: 99, timestamp: NOW } }, protocol: { buyFeeBps: 100 },
   gradPadTokens: [{
     id: '0x1', name: 'A', symbol: 'A', creator: '0x2', createdAt: '10', bondingPhase: true, graduatedAt: null, bcPair: '0x3', uniswapPair: null,
     totalSupply: '1', graduationThreshold: '2', virtualReserve: '3', curveK: '4', tokenReserve: '5', assetReserve: '6',
@@ -17,7 +18,7 @@ beforeEach(() => { clearLastGood(); vi.unstubAllGlobals(); vi.stubEnv('SUBGRAPH_
 test('maps a live response', async () => {
   vi.stubGlobal('fetch', reply({ data: live }))
   const r = await getTokens()
-  expect(r).toMatchObject({ source: 'live', block: 99, asOf: 1234, data: { buyFeeBps: 100 } })
+  expect(r).toMatchObject({ source: 'live', block: 99, asOf: NOW, data: { buyFeeBps: 100 } })
   expect(r.data.tokens[0]).toMatchObject({ createdAt: 10, totalVolume: 12.5, tradeCount: 2, tokenReserve: '5', sparkline: [1, 2] })
 })
 
@@ -56,4 +57,9 @@ test('snapshot option makes no request', async () => {
   vi.stubGlobal('fetch', f)
   expect((await getToken(ABNI, { snapshot: true }))?.source).toBe('snapshot')
   expect(f).not.toHaveBeenCalled()
+})
+
+test('old data is never labelled live, even when the request succeeds', async () => {
+  vi.stubGlobal('fetch', reply({ data: { ...live, _meta: { block: { number: 9, timestamp: NOW - 3600 } } } }))
+  expect(await getTokens()).toMatchObject({ source: 'cached', asOf: NOW - 3600 })
 })

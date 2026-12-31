@@ -142,6 +142,7 @@ export function handleGPTokenBought(event: GPTokenBought): void {
   trade.amountOut = amountOutDecimal
   trade.price = price
   trade.spotPriceAfter = token.price
+  trade.sequence = token.tradeCount
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'bonding'
@@ -182,6 +183,7 @@ export function handleGPTokenSold(event: GPTokenSold): void {
   trade.amountOut = amountOutDecimal
   trade.price = price
   trade.spotPriceAfter = token.price
+  trade.sequence = token.tradeCount
   trade.timestamp = event.block.timestamp
   trade.blockNumber = event.block.number
   trade.phase = 'bonding'

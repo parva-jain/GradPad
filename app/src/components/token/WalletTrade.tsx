@@ -6,32 +6,36 @@ import { useConfig, useReadContracts } from 'wagmi'
 import { getPublicClient, getWalletClient } from 'wagmi/actions'
 import { base } from 'wagmi/chains'
 import { inputClass, Segmented } from '@/components/ui/controls'
+import { Skeleton } from '@/components/ui/Panel'
 import { ChainGate } from '@/components/wallet/ChainGate'
 import { MintUsdc } from '@/components/wallet/MintUsdc'
 import { WalletContext } from '@/components/wallet/WalletContext'
 import { ADDRESSES } from '@/lib/addresses'
+import type { TokenDetail } from '@/lib/data/types'
 import { formatTokens, formatUsdc } from '@/lib/format'
 import { basescanTx } from '@/lib/links'
-import { minOut, type Market } from '@/lib/market/math'
+import { minOut } from '@/lib/market/math'
 import { classify, executeTrade, FAILURES, type TradePhase } from '@/lib/wallet/trade'
 import { TradeForm, type TradeInput } from './TradeForm'
+import { usePool } from './usePool'
 
 interface Props {
   account: `0x${string}`
-  token: `0x${string}`
-  symbol: string
-  market: Market
+  token: TokenDetail
   buyFeeBps: number
   /** Re-reads the page's data and returns the block it reflects. */
   refresh: () => Promise<number | null>
 }
 
-const PHASES: Record<TradePhase, string> = { approving: 'Approve in your wallet…', signing: 'Confirm in your wallet…', confirming: 'Confirming on Base…' }
+const PHASES: Record<TradePhase | 'updating', string> = { updating: 'Updating the price…', approving: 'Approve in your wallet…', signing: 'Confirm in your wallet…', confirming: 'Confirming on Base…' }
 const LIMITS = [{ value: '50', label: '0.5%' }, { value: '100', label: '1%' }, { value: '200', label: '2%' }, { value: 'custom', label: 'Custom' }] as const
 
-function Inner({ account, token, symbol, market, buyFeeBps, refresh }: Props) {
+function Inner({ account, token: detail, buyFeeBps, refresh }: Props) {
+  const { symbol } = detail
+  const token = detail.id as `0x${string}`
+  const { market, failed, moving, refetch } = usePool(detail)
   const config = useConfig()
-  const [phase, setPhase] = useState<TradePhase | null>(null)
+  const [phase, setPhase] = useState<TradePhase | 'updating' | null>(null)
   const [error, setError] = useState('')
   const [done, setDone] = useState<{ text: string; hash: string; late: boolean } | null>(null)
   const [limit, setLimit] = useState<(typeof LIMITS)[number]['value']>('100')
@@ -50,7 +54,7 @@ function Inner({ account, token, symbol, market, buyFeeBps, refresh }: Props) {
   const limitOk = limit !== 'custom' || customOk
 
   async function trade({ side, amount, quote }: TradeInput) {
-    if (phase || !limitOk) return
+    if (phase || !limitOk || !market) return
     setError(''); setDone(null); setPhase('signing')
     try {
       const wallet = await getWalletClient(config, { chainId: base.id })
@@ -58,7 +62,11 @@ function Inner({ account, token, symbol, market, buyFeeBps, refresh }: Props) {
       if (!r.ok) { setError(FAILURES[r.reason]); return }
       const text = side === 'buy' ? `Bought ${symbol} with ${formatUsdc(amount)} USDC.` : `Sold ${formatTokens(amount)} ${symbol}.`
       setDone({ text, hash: r.hash, late: false })
-      void balances.refetch()
+      setPhase('updating')
+      // Quote again only from a node that has this trade.
+      const client = getPublicClient(config, { chainId: base.id })!
+      for (let i = 0; i < 10 && (await client.getBlockNumber({ cacheTime: 0 }).catch(() => 0n)) <= r.block; i++) await new Promise(done => setTimeout(done, 1000))
+      await Promise.all([refetch(), balances.refetch()])
       void follow(Number(r.block), r.hash)
     } catch (e) { setError(FAILURES[classify(e)]) } finally { setPhase(null) }
   }
@@ -72,7 +80,8 @@ function Inner({ account, token, symbol, market, buyFeeBps, refresh }: Props) {
     setDone(d => (d?.hash === hash ? { ...d, late: true } : d))
   }
 
-  const busy = phase ? PHASES[phase] : balances.isLoading ? 'Reading balances…' : !limitOk ? 'Set a limit from 0.01% to 10%' : null
+  const busy = phase ? PHASES[phase] : balances.isLoading ? 'Reading balances…' : moving ? 'Moving to Uniswap…' : !limitOk ? 'Set a limit from 0.01% to 10%' : null
+  if (!market) return failed ? <p role="alert" className="text-sm text-coral">The current price could not be read from Base. Retrying shortly.</p> : <Skeleton className="h-96" />
   return (
     <div>
       {balances.isError && <p role="alert" className="mb-4 text-sm text-coral">Your balances could not be read. Retrying shortly.</p>}

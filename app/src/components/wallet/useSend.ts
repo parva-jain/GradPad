@@ -5,7 +5,7 @@ import type { TransactionReceipt } from 'viem'
 import { useConfig } from 'wagmi'
 import { getPublicClient, getWalletClient } from 'wagmi/actions'
 import { base } from 'wagmi/chains'
-import { classify, FAILURES } from '@/lib/wallet/trade'
+import { classify, confirm, FAILURES } from '@/lib/wallet/trade'
 
 type Send = (c: { public: NonNullable<ReturnType<typeof getPublicClient>>; wallet: Awaited<ReturnType<typeof getWalletClient>> }) => Promise<`0x${string}`>
 
@@ -22,12 +22,13 @@ export function useSend() {
     try {
       const wallet = await getWalletClient(config, { chainId: base.id })
       const client = getPublicClient(config, { chainId: base.id })!
-      const receipt = await client.waitForTransactionReceipt({ hash: await action({ public: client, wallet }) })
+      const receipt = await confirm(client, await action({ public: client, wallet }))
       if (receipt.status !== 'success') throw new Error('reverted')
       return receipt
     } catch (e) {
       const reason = classify(e)
       setError(reason === 'rejected' ? 'You declined the request in your wallet.'
+        : reason === 'cancelled' ? 'You cancelled the transaction in your wallet.'
         : reason === 'balance' || reason === 'network' ? FAILURES[reason].replace('trade', 'action') : 'That did not go through. Please try again.')
       return null
     } finally { setBusy(false) }

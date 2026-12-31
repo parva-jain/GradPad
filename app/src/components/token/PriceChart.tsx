@@ -11,13 +11,15 @@ const H = 240
 
 /** One step per trade. A time axis would squash bursts of trading into a single spike. */
 export function PriceChart({ openPrice, trades, demoCount }: Props) {
-  const [hover, setHover] = useState<number | null>(null)
+  const [pointer, setHover] = useState<number | null>(null)
   if (trades.length === 0) {
     return <p className="border-t py-10 text-muted">No trades yet. The first buy sets this chart moving, and it opens at {formatPrice(openPrice)}.</p>
   }
   const points = [{ price: openPrice, trade: null as Trade | null }, ...trades.map(t => ({ price: t.spotPriceAfter, trade: t as Trade | null }))]
   const max = Math.max(...points.map(p => p.price)) * 1.06
   const last = points.length - 1
+  // The chart can shrink under a resting pointer when the demo is reset.
+  const hover = pointer === null ? null : Math.min(pointer, last)
   const x = (i: number) => (i / last) * 100
   const y = (p: number) => (1 - p / max) * 100
   const path = (from: number, to: number) =>

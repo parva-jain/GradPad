@@ -16,12 +16,12 @@ const run = (r: Partial<TradeRequest> = {}) => executeTrade({ ...req, ...r }, cl
 
 beforeEach(() => {
   vi.resetAllMocks()
-  read.mockResolvedValue(0n)
+  read.mockResolvedValueOnce(0n).mockResolvedValue(100n)
   simulate.mockImplementation(async (a: { args: unknown }) => ({ request: { ...a, simulated: true } }))
   estimate.mockResolvedValue(1000n)
   write.mockResolvedValue('0xhash')
   addresses.mockResolvedValue([ME])
-  receipt.mockResolvedValue({ status: 'success', blockNumber: 7n })
+  receipt.mockResolvedValue({ status: 'success', blockNumber: 7n, transactionHash: '0xhash' })
 })
 
 test('approves exactly the amount, then simulates before signing the trade', async () => {
@@ -36,7 +36,7 @@ test('asks for 50% more gas than the estimate, which has no headroom', async () 
 })
 
 test('skips approval when the allowance is enough', async () => {
-  read.mockResolvedValue(100n)
+  read.mockReset().mockResolvedValue(100n)
   await run()
   expect(write).toHaveBeenCalledTimes(1)
 })
@@ -60,7 +60,7 @@ test('refuses to trade without a minimum', async () => {
 })
 
 test('a slippage failure never asks for a trade signature', async () => {
-  read.mockResolvedValue(100n)
+  read.mockReset().mockResolvedValue(100n)
   const data = encodeErrorResult({ abi: parseAbi(['error InsufficientOutput()']), errorName: 'InsufficientOutput' })
   simulate.mockRejectedValue(new RawContractError({ data }))
   expect(await run()).toEqual({ ok: false, reason: 'price-moved' })
@@ -69,29 +69,42 @@ test('a slippage failure never asks for a trade signature', async () => {
   expect(write).not.toHaveBeenCalled()
 })
 
-test('waits for a lagging node to see the new approval', async () => {
-  simulate.mockRejectedValueOnce(new Error('ERC20InsufficientAllowance')).mockResolvedValue({ request: {} })
+test('waits until the node sees the new approval before simulating', async () => {
+  read.mockReset().mockResolvedValueOnce(0n).mockResolvedValueOnce(0n).mockResolvedValue(100n)
+  simulate.mockImplementation(async () => { expect(read).toHaveBeenCalledTimes(3); return { request: {} } })
   expect((await run()).ok).toBe(true)
+})
+
+test('a trade cancelled in the wallet is not reported as done, and a sped-up one links to the new hash', async () => {
+  read.mockReset().mockResolvedValue(100n)
+  const replace = (reason: string) => receipt.mockImplementation(async (a: { onReplaced?: (r: unknown) => void }) => {
+    a.onReplaced?.({ reason })
+    return { status: 'success', blockNumber: 7n, transactionHash: '0xnew' }
+  })
+  replace('cancelled')
+  expect(await run()).toEqual({ ok: false, reason: 'cancelled' })
+  replace('repriced')
+  expect(await run()).toMatchObject({ ok: true, hash: '0xnew' })
 })
 
 test('rejection and account changes', async () => {
   write.mockRejectedValue(new UserRejectedRequestError(new Error('no')))
   expect(await run()).toEqual({ ok: false, reason: 'rejected' })
   write.mockReset().mockResolvedValue('0xhash')
-  read.mockResolvedValue(100n)
+  read.mockReset().mockResolvedValue(100n)
   addresses.mockResolvedValue(['0x0000000000000000000000000000000000000002'])
   expect(await run()).toEqual({ ok: false, reason: 'account-changed' })
   expect(write).not.toHaveBeenCalled()
 })
 
 test('a reverted transaction is a failure', async () => {
-  read.mockResolvedValue(100n)
+  read.mockReset().mockResolvedValue(100n)
   receipt.mockResolvedValue({ status: 'reverted', blockNumber: 7n })
   expect((await run()).ok).toBe(false)
 })
 
 test('two fast clicks send one trade', async () => {
-  read.mockResolvedValue(100n)
+  read.mockReset().mockResolvedValue(100n)
   const [a, b] = await Promise.all([run(), run()])
   expect(a.ok).toBe(true)
   expect(b).toEqual({ ok: false, reason: 'busy' })

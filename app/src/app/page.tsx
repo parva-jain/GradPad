@@ -2,9 +2,10 @@ import Link from 'next/link'
 import { Emblem } from '@/components/brand/Emblem'
 import { EngravedCurve } from '@/components/brand/EngravedCurve'
 import { TokenGrid } from '@/components/discover/TokenGrid'
+import { SourceNote } from '@/components/layout/SourceNote'
 import { LinkButton } from '@/components/ui/controls'
 import { getToken, getTokens } from '@/lib/data/source'
-import type { TokenSummary } from '@/lib/data/types'
+import type { DataResult, TokenSummary } from '@/lib/data/types'
 import { displayName, formatPercent, formatUsdc } from '@/lib/format'
 import { pickFeatured } from '@/lib/market/featured'
 import { marketOf, progress, raised } from '@/lib/market/math'
@@ -18,7 +19,7 @@ const STEPS = [
   { title: 'Graduate', body: 'At its USDC target, the token moves to a Uniswap V2 pool and the LP tokens are burned.' },
 ]
 
-function Featured({ token, href }: { token: TokenSummary; href: string }) {
+function Featured({ token, href, result, example }: { token: TokenSummary; href: string; result: DataResult<unknown>; example: boolean }) {
   const market = marketOf(token)
   const share = progress(market)
   return (
@@ -27,13 +28,14 @@ function Featured({ token, href }: { token: TokenSummary; href: string }) {
         <Emblem address={token.id} size={56} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-serif text-2xl"><bdi>{displayName(token)}</bdi></h2>
-          <p className="text-muted">{token.symbol}, closest to graduating</p>
+          <p className="text-muted">{token.symbol}, {example ? 'a saved example' : 'closest to graduating'}</p>
         </div>
         <span className="tnum font-serif text-4xl text-gold">{formatPercent(share, 0)}</span>
       </div>
       <EngravedCurve animate virtual={Number(token.virtualReserve) / 1e6} target={Number(token.graduationThreshold) / 1e6} raised={Number(raised(market)) / 1e6}
         label={`${formatPercent(share, 0)} of the way to graduation`} />
       <p className="tnum mt-4 text-muted">{formatUsdc(raised(market))} of {formatUsdc(BigInt(token.graduationThreshold))} USDC raised</p>
+      <SourceNote source={result.source} asOf={result.asOf} />
     </Link>
   )
 }
@@ -42,7 +44,8 @@ export default async function Home() {
   const list = await getTokens()
   const picked = pickFeatured(list.data.tokens)
   // With nothing near graduation, use the saved ABNI example so the demo still has a finish to reach.
-  const token = picked ? list.data.tokens.find(t => t.id === picked)! : (await getToken(ABNI, { snapshot: true }))!.data.token
+  const saved = picked ? null : (await getToken(ABNI, { snapshot: true }))!
+  const token = saved ? saved.data.token : list.data.tokens.find(t => t.id === picked)!
   const href = picked ? `/token/${picked}` : `/token/${ABNI}?snapshot=1`
 
   return (
@@ -59,7 +62,7 @@ export default async function Home() {
           </div>
           <p className="mt-4 text-sm text-muted">No wallet needed. The demo uses pretend USDC.</p>
         </div>
-        <Featured token={token} href={href} />
+        <Featured token={token} href={href} result={saved ?? list} example={!!saved} />
       </section>
 
       <section aria-label="How it works" className="shell pt-20">

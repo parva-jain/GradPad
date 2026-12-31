@@ -34,3 +34,15 @@ test('launch arguments', () => {
 test('presets always total 100%', () => {
   for (const p of PRESETS) expect(p.buckets.reduce((s, b) => s + b.basisPoints, 0)).toBe(10000)
 })
+
+test('recipient checksums are checked, and accepted addresses can always be sent', () => {
+  const f = ok()
+  const good = '0x767AeA0baFC61dA25A0F8aC6b29D175857A81c88'
+  f.buckets[1].recipient = good.replace('AeA', 'aeA')
+  expect(validateLaunch(f)['bucket.1.recipient']).toContain('typo')
+  for (const a of [good, good.toLowerCase(), '0x' + good.slice(2).toUpperCase()]) {
+    f.buckets[1].recipient = a
+    expect(validateLaunch(f)).toEqual({})
+    expect(launchArgs(f, '0xabc')[3][1].recipient).toBe(good.toLowerCase())
+  }
+})

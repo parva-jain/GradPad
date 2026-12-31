@@ -18,8 +18,8 @@ export interface Quote {
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
 
 export function marketOf(t: TokenSummary): Market {
-  if (!t.bondingPhase && t.uniTokenReserve && t.uniAssetReserve) {
-    return { kind: 'pool', tokenReserve: BigInt(t.uniTokenReserve), assetReserve: BigInt(t.uniAssetReserve) }
+  if (!t.bondingPhase) {
+    return { kind: 'pool', tokenReserve: BigInt(t.uniTokenReserve ?? 0), assetReserve: BigInt(t.uniAssetReserve ?? 0) }
   }
   return {
     kind: 'curve', tokenReserve: BigInt(t.tokenReserve), assetReserve: BigInt(t.assetReserve), k: BigInt(t.curveK),

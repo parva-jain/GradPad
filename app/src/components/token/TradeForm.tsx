@@ -83,7 +83,7 @@ export function TradeForm({ symbol, market, buyFeeBps, usdc, tokens, busy, minim
         <span className="truncate">{busy ?? `${buying ? 'Buy' : 'Sell'} ${symbol}`}</span>
       </Button>
       <p id={`${id}-note`} aria-live="polite" className="mt-2 min-h-5 text-sm text-muted">
-        {busy ? '' : problem ?? (quote?.graduated ? 'This buy reaches the target and graduates the token.' : '')}
+        {busy ? '' : problem ?? (quote?.graduated ? 'This buy reaches the target and graduates the token. Its Uniswap pool opens below the final curve price, because the virtual reserve stays behind.' : '')}
       </p>
     </form>
   )

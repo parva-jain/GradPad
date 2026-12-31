@@ -39,7 +39,10 @@ export function validateLaunch(f: LaunchForm): Partial<Record<string, string>> {
     if (!Number.isInteger(b.basisPoints) || b.basisPoints <= 0) e[`bucket.${i}.share`] = 'Enter a share above 0%.'
     if (b.isLiquidity) return
     if (!b.name.trim()) e[`bucket.${i}.name`] = 'Enter a name.'
-    if (!isAddress(b.recipient, { strict: false }) || b.recipient === zeroAddress) e[`bucket.${i}.recipient`] = 'Enter a wallet address starting with 0x.'
+    const field = `bucket.${i}.recipient`
+    if (!isAddress(b.recipient, { strict: false }) || b.recipient === zeroAddress) e[field] = 'Enter a wallet address starting with 0x.'
+    // Mixed case carries a checksum. Addresses all in one case do not.
+    else if (/[a-f]/.test(b.recipient.slice(2)) && !isAddress(b.recipient)) e[field] = 'Check this address. It may contain a typo.'
   })
   return e
 }
@@ -49,7 +52,7 @@ export function launchArgs(f: LaunchForm, salt: `0x${string}`) {
   return [
     f.name.trim(), f.symbol.toUpperCase(), SUPPLY,
     f.buckets.map(b => ({
-      name: b.name.trim(), basisPoints: BigInt(b.basisPoints), recipient: (b.isLiquidity ? zeroAddress : b.recipient) as `0x${string}`,
+      name: b.name.trim(), basisPoints: BigInt(b.basisPoints), recipient: (b.isLiquidity ? zeroAddress : b.recipient.toLowerCase()) as `0x${string}`,
       cliff: BigInt(b.cliff), vestingDuration: BigInt(b.vestingDuration), isLiquidity: b.isLiquidity,
     })),
     TARGET, VIRTUAL, salt,

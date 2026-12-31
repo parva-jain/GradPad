@@ -5,7 +5,7 @@ import { ADDRESSES } from '../addresses'
 type Address = `0x${string}`
 export interface TradeRequest { token: Address; market: 'curve' | 'pool'; side: 'buy' | 'sell'; amountIn: bigint; minOut: bigint; account: Address }
 export type TradePhase = 'approving' | 'signing' | 'confirming'
-export type TradeFailure = 'rejected' | 'price-moved' | 'balance' | 'account-changed' | 'network' | 'busy' | 'unknown'
+export type TradeFailure = 'rejected' | 'price-moved' | 'balance' | 'account-changed' | 'network' | 'busy' | 'cancelled' | 'unknown'
 export type TradeResult = { ok: true; hash: Address; block: bigint } | { ok: false; reason: TradeFailure }
 
 export const FAILURES: Record<TradeFailure, string> = {
@@ -14,6 +14,7 @@ export const FAILURES: Record<TradeFailure, string> = {
   balance: 'Your wallet does not hold enough for this trade and its network fee.',
   'account-changed': 'Your wallet switched accounts, so the trade was stopped.',
   network: 'The Base network did not answer. Check your wallet activity before trying again.',
+  cancelled: 'You cancelled the transaction in your wallet. Nothing was traded.',
   busy: 'A trade is already in progress.',
   unknown: 'The trade did not go through. Check your wallet activity before trying again.',
 }
@@ -26,7 +27,6 @@ const curveAbi = parseAbi([
 const routerAbi = parseAbi(['function swapExactTokensForTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline) returns (uint256[])'])
 
 const SLIPPAGE = /InsufficientOutput|INSUFFICIENT_OUTPUT_AMOUNT|NotInBondingPhase|0xbb2875c3/
-const ALLOWANCE = /InsufficientAllowance|0xfb8f41b2|exceeds allowance/i
 const BALANCE = /InsufficientBalance|0xe450d38c|insufficient funds|exceeds (the )?balance/i
 const NETWORK = /HttpRequestError|TimeoutError|WebSocketRequestError|WaitForTransactionReceiptTimeoutError|fetch failed/i
 
@@ -41,6 +41,7 @@ function describe(e: unknown): string {
 }
 
 export function classify(e: unknown): TradeFailure {
+  if (e instanceof CancelledError) return 'cancelled'
   const code = (e as { code?: number } | null)?.code
   if (code === 4001 || e instanceof UserRejectedRequestError || (e instanceof BaseError && e.walk(x => x instanceof UserRejectedRequestError))) return 'rejected'
   const text = describe(e)
@@ -52,6 +53,16 @@ export function classify(e: unknown): TradeFailure {
 
 /** Nodes estimate with no headroom, and buys at the bare estimate ran out of gas on a fork. Unused gas is refunded. */
 export const withMargin = (gas: bigint) => (gas * 3n) / 2n
+
+class CancelledError extends Error {}
+
+/** Waits for a transaction, treating one that was cancelled or swapped for another in the wallet as a failure. */
+export async function confirm(client: Pick<PublicClient, 'waitForTransactionReceipt'>, hash: Address) {
+  let cancelled = false
+  const receipt = await client.waitForTransactionReceipt({ hash, onReplaced: r => { cancelled = r.reason !== 'repriced' } })
+  if (cancelled) throw new CancelledError()
+  return receipt
+}
 
 let inFlight = false
 
@@ -70,11 +81,13 @@ export async function executeTrade(r: TradeRequest, clients: { public: PublicCli
     const spender = r.market === 'curve' ? ADDRESSES.GradPadFactory : ADDRESSES.UniswapV2Router
     if (!(await sameAccount())) return { ok: false, reason: 'account-changed' }
 
-    const allowance = await clients.public.readContract({ address: spends, abi: erc20Abi, functionName: 'allowance', args: [account, spender] })
-    if (allowance < r.amountIn) {
+    const allowed = async () => (await clients.public.readContract({ address: spends, abi: erc20Abi, functionName: 'allowance', args: [account, spender] })) >= r.amountIn
+    if (!(await allowed())) {
       onPhase('approving')
       const hash = await clients.wallet.writeContract({ ...shared, address: spends, abi: erc20Abi, functionName: 'approve', args: [spender, r.amountIn] })
-      if ((await clients.public.waitForTransactionReceipt({ hash })).status !== 'success') return { ok: false, reason: 'unknown' }
+      if ((await confirm(clients.public, hash)).status !== 'success') return { ok: false, reason: 'unknown' }
+      // Public nodes can lag a block or two behind the approval we just waited for.
+      for (let i = 0; i < 8 && !(await allowed()); i++) await new Promise(done => setTimeout(done, retryMs))
     }
 
     onPhase('signing')
@@ -92,19 +105,12 @@ export async function executeTrade(r: TradeRequest, clients: { public: PublicCli
       const gas = withMargin(await clients.public.estimateContractGas(call))
       return () => clients.wallet.writeContract({ ...request, gas })
     }
-    let send: (() => Promise<Address>) | null = null
-    for (let attempt = 0; !send; attempt++) {
-      try { send = await simulate() } catch (e) {
-        // Public nodes can lag a block or two behind the approval we just waited for.
-        if (attempt >= 4 || !ALLOWANCE.test(describe(e))) throw e
-        await new Promise(done => setTimeout(done, retryMs))
-      }
-    }
+    const send = await simulate()
     if (!(await sameAccount())) return { ok: false, reason: 'account-changed' }
     const hash = await send()
     onPhase('confirming')
-    const receipt = await clients.public.waitForTransactionReceipt({ hash })
-    return receipt.status === 'success' ? { ok: true, hash, block: receipt.blockNumber } : { ok: false, reason: 'unknown' }
+    const receipt = await confirm(clients.public, hash)
+    return receipt.status === 'success' ? { ok: true, hash: receipt.transactionHash, block: receipt.blockNumber } : { ok: false, reason: 'unknown' }
   } catch (e) {
     return { ok: false, reason: classify(e) }
   } finally {
